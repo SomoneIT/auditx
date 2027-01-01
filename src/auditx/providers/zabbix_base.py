@@ -788,6 +788,7 @@ def _normalise_host_record(host: Dict[str, Any]) -> Dict[str, Any]:
         "status": _coerce_str(host.get("status")),
         "available": _aggregate_host_available(host, availability),
         "availability": availability,
+        "active_available": _coerce_status(host.get("active_available")),
         "errors_from": _coerce_int(host.get("errors_from")) or interface_errors["agent"],
         "snmp_errors_from": _coerce_int(host.get("snmp_errors_from")) or interface_errors["snmp"],
         "ipmi_errors_from": _coerce_int(host.get("ipmi_errors_from")) or interface_errors["ipmi"],

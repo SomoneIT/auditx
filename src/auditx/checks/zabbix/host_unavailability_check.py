@@ -7,6 +7,7 @@ from auditx.core.base import BaseCheck
 from auditx.core.models import CheckMeta, CheckResult, RunContext, Severity, Status
 
 _DEFAULT_THRESHOLD_HOURS = 24
+_UNAVAILABLE = "2"
 
 
 class ZabbixHostUnavailabilityCheck(BaseCheck):
@@ -19,7 +20,10 @@ class ZabbixHostUnavailabilityCheck(BaseCheck):
         tech="zabbix",
         severity=Severity.MEDIUM,
         tags={"availability", "operations"},
-        description="Alert when monitored hosts stay unavailable longer than the configured threshold.",
+        description=(
+            "Alert when any interface or the active agent of a monitored host stays unavailable "
+            "longer than the configured threshold."
+        ),
         explanation="Lingering outages erode monitoring coverage and delay incident handling.",
         remediation="Investigate hosts exceeding the downtime threshold and adjust maintenance windows as needed.",
         inputs=(
@@ -69,23 +73,31 @@ class ZabbixHostUnavailabilityCheck(BaseCheck):
         offenders: list[Dict[str, Any]] = []
         recent: list[Dict[str, Any]] = []
         missing: list[str] = []
+        unknown: list[str] = []
 
         for host in monitored_hosts:
             if not isinstance(host, Mapping):
                 continue
-            availability = str(host.get("available", ""))
-            if availability == "1":  # already available
+            host_name = _host_label(host)
+            down_interfaces = _down_interfaces(host)
+            active_agent_down = str(host.get("active_available")) == _UNAVAILABLE
+            if not down_interfaces and not active_agent_down:
+                if "1" not in (str(host.get("available")), str(host.get("active_available"))):
+                    unknown.append(host_name)
                 continue
 
-            unavailable_since = _extract_unavailable_since(host)
-            host_name = _host_label(host)
+            unavailable_since = _extract_unavailable_since(down_interfaces)
             if unavailable_since is None:
                 missing.append(host_name)
                 continue
 
             downtime = max(0.0, now - unavailable_since)
             hours = downtime / 3600
-            payload = {"name": host_name, "downtime_hours": round(hours, 2)}
+            payload = {
+                "name": host_name,
+                "downtime_hours": round(hours, 2),
+                "interfaces": [interface.get("type") for interface in down_interfaces],
+            }
             if downtime >= threshold_seconds:
                 offenders.append(payload)
             else:
@@ -96,6 +108,7 @@ class ZabbixHostUnavailabilityCheck(BaseCheck):
             "offenders": offenders,
             "recent_unavailable": recent,
             "missing_timestamps": missing,
+            "unknown_availability": unknown,
             "sample_size": len(monitored_hosts),
         }
 
@@ -149,7 +162,13 @@ class ZabbixHostUnavailabilityCheck(BaseCheck):
                 remediation="Notify on-call staff to investigate the affected hosts right away.",
             )
 
-        summary = f"All {len(monitored_hosts)} monitored host(s) are available"
+        if unknown:
+            summary = (
+                f"No unavailable hosts among {len(monitored_hosts)} monitored "
+                f"({len(unknown)} without availability data)"
+            )
+        else:
+            summary = f"All {len(monitored_hosts)} monitored host(s) are available"
         return CheckResult(self.meta, Status.PASS, summary=summary, details=details)
 
 
@@ -189,22 +208,19 @@ def _describe_host(entry: Mapping[str, Any]) -> str:
     return f"{name} ({_format_hours(downtime)})"
 
 
-def _extract_unavailable_since(host: Mapping[str, Any]) -> float | None:
-    timestamps: list[Any] = [
-        host.get("unavailable_since"),
-        host.get("errors_from"),
-        host.get("snmp_errors_from"),
-        host.get("ipmi_errors_from"),
-        host.get("jmx_errors_from"),
+def _down_interfaces(host: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    interfaces = host.get("interfaces")
+    if not isinstance(interfaces, Sequence):
+        return []
+    return [
+        interface
+        for interface in interfaces
+        if isinstance(interface, Mapping) and str(interface.get("available")) == _UNAVAILABLE
     ]
 
-    interfaces = host.get("interfaces")
-    if isinstance(interfaces, Sequence):
-        for interface in interfaces:
-            if isinstance(interface, Mapping):
-                timestamps.append(interface.get("errors_from"))
 
-    parsed = [_coerce_timestamp(candidate) for candidate in timestamps]
+def _extract_unavailable_since(interfaces: Sequence[Mapping[str, Any]]) -> float | None:
+    parsed = [_coerce_timestamp(interface.get("errors_from")) for interface in interfaces]
     filtered = [value for value in parsed if value is not None and value > 0]
     if not filtered:
         return None
