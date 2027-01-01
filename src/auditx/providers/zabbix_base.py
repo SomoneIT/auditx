@@ -66,6 +66,7 @@ def _zabbix_base(
         except Exception as err:  # pragma: no cover
             facts["zabbix.api.version"] = None
             facts["zabbix.warning.version"] = str(err)
+        api_version = _parse_api_version(facts["zabbix.api.version"])
 
         version_value: Optional[str] = None
         version_source: Optional[Dict[str, Any]] = None
@@ -236,6 +237,12 @@ def _zabbix_base(
 
         try:
             report("Fetching template inventory")
+            # Template groups were split from host groups in 6.2; selectGroups was removed after 7.0.
+            groups_option, groups_field = (
+                ("selectTemplateGroups", "templategroups")
+                if api_version >= (6, 2)
+                else ("selectGroups", "groups")
+            )
             template_records = client.template.get(  # type: ignore[attr-defined]
                 output=[
                     "templateid",
@@ -245,7 +252,7 @@ def _zabbix_base(
                     "vendor_name",
                     "vendor_version",
                 ],
-                selectGroups=["groupid", "name"],
+                **{groups_option: ["groupid", "name"]},
             )
 
             templates = []
@@ -253,7 +260,7 @@ def _zabbix_base(
                 if not isinstance(template, Mapping):
                     continue
                 groups: list[dict[str, str]] = []
-                raw_groups = template.get("groups") or []
+                raw_groups = template.get(groups_field) or []
                 if isinstance(raw_groups, Iterable):
                     for group in raw_groups:
                         if not isinstance(group, Mapping):
@@ -327,8 +334,7 @@ def _zabbix_base(
             lowered = message.lower()
             known_invalid = (
                 "password is incorrect",
-                "login name or password is incorrect",
-                "incorrect user or password",
+                "incorrect user name or password",  # wording used by 6.0 through 8.0
                 "invalid username or password",
                 "user is blocked",
             )
@@ -577,6 +583,12 @@ _CACHE_TYPE_SUBJECT_ALIASES: Dict[tuple[str, str], str] = {
     ("wcache", "trend"): "trend",
     ("vcache", "buffer"): "value",
 }
+
+
+def _parse_api_version(value: Any) -> tuple[int, int]:
+    """Return (major, minor) from an API version string, or (0, 0) if unknown."""
+    match = re.match(r"(\d+)\.(\d+)", str(value or ""))
+    return (int(match.group(1)), int(match.group(2))) if match else (0, 0)
 
 
 def _coerce_int(value: Any) -> Optional[int]:
