@@ -167,3 +167,25 @@ def test_fail_ignores_future_disable_until(monkeypatch: pytest.MonkeyPatch) -> N
     assert result.status is Status.FAIL
     assert result.details["offenders"][0]["name"] == "router01"
     assert "router01" in result.summary
+
+
+def test_fail_when_one_interface_is_down_on_available_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "time", lambda: 1_000_000.0)
+    hosts = [build_host(name="switch01", available="1", snmp_errors_from=1_000_000.0 - 180_000.0)]
+    result = ZabbixHostUnavailabilityCheck().run(make_ctx(hosts))
+    assert result.status is Status.FAIL
+    assert result.details["offenders"] == [{"name": "switch01", "downtime_hours": 50.0, "interfaces": ["snmp"]}]
+
+
+def test_hosts_without_availability_data_are_not_unavailable() -> None:
+    hosts = [{"name": "trapper01", "status": "0", "available": "0", "interfaces": []}]
+    result = ZabbixHostUnavailabilityCheck().run(make_ctx(hosts))
+    assert result.status is Status.PASS
+    assert result.details["unknown_availability"] == ["trapper01"]
+
+
+def test_warn_when_active_agent_is_unavailable() -> None:
+    hosts = [{"name": "active01", "status": "0", "available": "0", "active_available": "2", "interfaces": []}]
+    result = ZabbixHostUnavailabilityCheck().run(make_ctx(hosts))
+    assert result.status is Status.WARN
+    assert result.details["missing_timestamps"] == ["active01"]

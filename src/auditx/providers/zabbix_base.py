@@ -66,6 +66,37 @@ def _zabbix_base(
         except Exception as err:  # pragma: no cover
             facts["zabbix.api.version"] = None
             facts["zabbix.warning.version"] = str(err)
+        api_version = _parse_api_version(facts["zabbix.api.version"])
+
+        host_ids: set[str] = set()
+        # zabbix[...] items report on whichever process monitors the host, so only
+        # hosts monitored directly by the server hold the server's own values.
+        server_items: Dict[str, Any] = {"hostids": [], "monitored": True}
+        try:
+            report("Listing enabled hosts")
+            server_info = client.host.get(  # type: ignore[attr-defined]
+                output="extend",
+                selectInterfaces="extend",
+                selectParentTemplates=["templateid", "name"],  # Add template relationships
+                filter={"status": 0},
+                sortfield=["name"],
+            )
+            total_hosts = len(server_info) if server_info is not None else None
+            facts["zabbix.host.total"] = total_hosts
+            if total_hosts is not None:
+                facts["zabbix.host.count"] = total_hosts  # backwards compatibility
+            normalised_hosts = [_normalise_host_record(h) for h in (server_info or [])]
+            facts["zabbix.hosts"] = normalised_hosts
+            facts["zabbix.host.enabled"] = sum(1 for h in normalised_hosts if h.get("status") == "0")
+            facts["zabbix.host.available"] = sum(1 for h in normalised_hosts if h.get("available") == "1")
+            host_ids = {host["id"] for host in normalised_hosts if host.get("id")}
+            server_items["hostids"] = sorted(
+                host["id"]
+                for host in normalised_hosts
+                if host.get("id") and not host["proxy_ids"] and not host["proxy_group_ids"]
+            )
+        except Exception as err:
+            facts["zabbix.warning.host_summary"] = str(err)
 
         version_value: Optional[str] = None
         version_source: Optional[Dict[str, Any]] = None
@@ -77,6 +108,7 @@ def _zabbix_base(
                 output=["itemid", "key_", "lastvalue", "lastclock"],
                 filter={"key_": ["zabbix[version]", "zabbix[version,full]"]},
                 selectHosts=["hostid", "name", "host"],
+                **server_items,
             )
         except Exception as err:
             facts.setdefault("zabbix.warning.server_version_item", str(err))
@@ -152,28 +184,6 @@ def _zabbix_base(
         if version_source is not None:
             facts["zabbix.server.version_source"] = version_source
 
-        host_ids: set[str] = set()
-        try:
-            report("Listing enabled hosts")
-            server_info = client.host.get(  # type: ignore[attr-defined]
-                output="extend",
-                selectInterfaces="extend",
-                selectParentTemplates=["templateid", "name"],  # Add template relationships
-                filter={"status": 0},
-                sortfield=["name"],
-            )
-            total_hosts = len(server_info) if server_info is not None else None
-            facts["zabbix.host.total"] = total_hosts
-            if total_hosts is not None:
-                facts["zabbix.host.count"] = total_hosts  # backwards compatibility
-            normalised_hosts = [_normalise_host_record(h) for h in (server_info or [])]
-            facts["zabbix.hosts"] = normalised_hosts
-            facts["zabbix.host.enabled"] = sum(1 for h in normalised_hosts if h.get("status") == "0")
-            facts["zabbix.host.available"] = sum(1 for h in normalised_hosts if h.get("available") == "1")
-            host_ids = {host["id"] for host in normalised_hosts if host.get("id")}
-        except Exception as err:
-            facts["zabbix.warning.host_summary"] = str(err)
-
         try:
             item_records: list[Mapping[str, Any]] = []
             if host_ids:
@@ -183,6 +193,7 @@ def _zabbix_base(
                         "itemid",
                         "name",
                         "key_",
+                        "type",
                         "delay",
                         "status",
                         "state",
@@ -236,6 +247,12 @@ def _zabbix_base(
 
         try:
             report("Fetching template inventory")
+            # Template groups were split from host groups in 6.2; selectGroups was removed after 7.0.
+            groups_option, groups_field = (
+                ("selectTemplateGroups", "templategroups")
+                if api_version >= (6, 2)
+                else ("selectGroups", "groups")
+            )
             template_records = client.template.get(  # type: ignore[attr-defined]
                 output=[
                     "templateid",
@@ -245,7 +262,9 @@ def _zabbix_base(
                     "vendor_name",
                     "vendor_version",
                 ],
-                selectGroups=["groupid", "name"],
+                selectHosts="count",  # includes disabled hosts, unlike zabbix.hosts
+                selectTemplates="count",
+                **{groups_option: ["groupid", "name"]},
             )
 
             templates = []
@@ -253,7 +272,7 @@ def _zabbix_base(
                 if not isinstance(template, Mapping):
                     continue
                 groups: list[dict[str, str]] = []
-                raw_groups = template.get("groups") or []
+                raw_groups = template.get(groups_field) or []
                 if isinstance(raw_groups, Iterable):
                     for group in raw_groups:
                         if not isinstance(group, Mapping):
@@ -277,6 +296,8 @@ def _zabbix_base(
                         "version": version,
                         "vendor_name": vendor_name,
                         "vendor_version": vendor_version,
+                        "host_count": _coerce_int(template.get("hosts")) or 0,
+                        "child_template_count": _coerce_int(template.get("templates")) or 0,
                         "groups": groups,
                     }
                 )
@@ -327,8 +348,7 @@ def _zabbix_base(
             lowered = message.lower()
             known_invalid = (
                 "password is incorrect",
-                "login name or password is incorrect",
-                "incorrect user or password",
+                "incorrect user name or password",  # wording used by 6.0 through 8.0
                 "invalid username or password",
                 "user is blocked",
             )
@@ -397,6 +417,7 @@ def _zabbix_base(
                 output=["lastvalue"],
                 filter={"key_": "zabbix[requiredperformance]"},
                 limit=1,
+                **server_items,
             )
             if required_perf:
                 raw_value = required_perf[0].get("lastvalue")
@@ -426,7 +447,7 @@ def _zabbix_base(
             poller_items: Sequence[Mapping[str, Any]] = client.item.get(  # type: ignore[attr-defined]
                 output=["lastvalue", "key_"],
                 filter={"key_": poller_filter},
-                templated=False,
+                **server_items,
             ) or []
 
             poller_data: Dict[str, Dict[str, Any]] = {}
@@ -487,6 +508,7 @@ def _zabbix_base(
                 client.item.get(  # type: ignore[attr-defined]
                     output=["lastvalue", "key_"],
                     filter={"key_": cache_filter},
+                    **server_items,
                 )
                 or []
             )
@@ -498,6 +520,7 @@ def _zabbix_base(
                     search={"key_": "zabbix[cache,"},
                     startSearch=True,
                     searchWildcardsEnabled=True,
+                    **server_items,
                 )
                 if fallback_items:
                     cache_items.extend(fallback_items)
@@ -577,6 +600,12 @@ _CACHE_TYPE_SUBJECT_ALIASES: Dict[tuple[str, str], str] = {
     ("wcache", "trend"): "trend",
     ("vcache", "buffer"): "value",
 }
+
+
+def _parse_api_version(value: Any) -> tuple[int, int]:
+    """Return (major, minor) from an API version string, or (0, 0) if unknown."""
+    match = re.match(r"(\d+)\.(\d+)", str(value or ""))
+    return (int(match.group(1)), int(match.group(2))) if match else (0, 0)
 
 
 def _coerce_int(value: Any) -> Optional[int]:
@@ -745,6 +774,8 @@ def _normalise_host_record(host: Dict[str, Any]) -> Dict[str, Any]:
         ),
     )
     monitored_by = _coerce_str(host.get("monitored_by"))
+    if not monitored_by and "proxy_hostid" in host:  # Zabbix 6.0 has no monitored_by
+        monitored_by = "1" if proxy_ids else "0"
     tls_connect = _coerce_int(host.get("tls_connect"))
     tls_accept = _coerce_int(host.get("tls_accept"))
     tls_psk_identity = _coerce_str(host.get("tls_psk_identity"))
@@ -758,6 +789,7 @@ def _normalise_host_record(host: Dict[str, Any]) -> Dict[str, Any]:
         "status": _coerce_str(host.get("status")),
         "available": _aggregate_host_available(host, availability),
         "availability": availability,
+        "active_available": _coerce_status(host.get("active_available")),
         "errors_from": _coerce_int(host.get("errors_from")) or interface_errors["agent"],
         "snmp_errors_from": _coerce_int(host.get("snmp_errors_from")) or interface_errors["snmp"],
         "ipmi_errors_from": _coerce_int(host.get("ipmi_errors_from")) or interface_errors["ipmi"],
@@ -903,6 +935,7 @@ def _normalise_item(item: Dict[str, Any], allowed_host_ids: Iterable[str] | None
         "id": _coerce_str(item.get("itemid")),
         "name": _coerce_str(item.get("name")),
         "key": _coerce_str(item.get("key_")),
+        "type": _coerce_str(item.get("type")),
         "delay": _coerce_str(delay_raw),
         "delay_seconds": delay_seconds,
         "hosts": hosts,

@@ -28,7 +28,7 @@ class UnusedTemplatesCheck(BaseCheck):
         tech="zabbix",
         severity=Severity.MEDIUM,
         tags={"configuration", "cleanup", "efficiency"},
-        description="Detect templates that are not linked to any hosts and may be unnecessary.",
+        description="Detect templates that are not linked to any host or other template and may be unnecessary.",
         explanation="Unused templates clutter configuration and risk deploying stale logic.",
         remediation="Review the listed templates and archive or delete those that are no longer applied.",
         inputs=(),
@@ -82,6 +82,8 @@ class UnusedTemplatesCheck(BaseCheck):
         for template in templates:
             if isinstance(template, dict):
                 template_id = template.get("id")
+                if template.get("host_count") or template.get("child_template_count"):
+                    continue  # linked to a host (even a disabled one) or nested in another template
                 if template_id and template_id not in used_template_ids:
                     unused_templates.append({
                         "id": template_id,
@@ -92,7 +94,7 @@ class UnusedTemplatesCheck(BaseCheck):
         details = {
             "total_templates": len(templates),
             "total_hosts": len(hosts),
-            "used_templates": len(used_template_ids),
+            "used_templates": len(templates) - len(unused_templates),
             "unused_templates": len(unused_templates),
             "unused_template_list": unused_templates,
         }
