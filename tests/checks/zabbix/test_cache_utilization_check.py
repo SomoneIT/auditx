@@ -180,8 +180,12 @@ def test_cache_utilization_check_custom_thresholds():
         },
     }
     config = {
-        "zabbix.cache.min_utilization_percent": 30.0,
-        "zabbix.cache.max_utilization_percent": 70.0,
+        "zabbix": {
+            "cache": {
+                "min_utilization_percent": 30.0,
+                "max_utilization_percent": 70.0,
+            }
+        }
     }
     ctx = make_ctx(cache_data=cache_data, config=config)
     result = ZabbixCacheUtilizationCheck().run(ctx)
@@ -201,8 +205,12 @@ def test_cache_utilization_check_custom_thresholds_fail():
         },
     }
     config = {
-        "zabbix.cache.min_utilization_percent": 40.0,
-        "zabbix.cache.max_utilization_percent": 50.0,
+        "zabbix": {
+            "cache": {
+                "min_utilization_percent": 40.0,
+                "max_utilization_percent": 50.0,
+            }
+        }
     }
     ctx = make_ctx(cache_data=cache_data, config=config)
     result = ZabbixCacheUtilizationCheck().run(ctx)
@@ -221,8 +229,12 @@ def test_cache_utilization_check_invalid_configuration():
         },
     }
     config = {
-        "zabbix.cache.min_utilization_percent": 70.0,  # Higher than max
-        "zabbix.cache.max_utilization_percent": 60.0,
+        "zabbix": {
+            "cache": {
+                "min_utilization_percent": 70.0,  # Higher than max
+                "max_utilization_percent": 60.0,
+            }
+        }
     }
     ctx = make_ctx(cache_data=cache_data, config=config)
     result = ZabbixCacheUtilizationCheck().run(ctx)

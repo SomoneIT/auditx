@@ -65,3 +65,20 @@ def test_load_default_template_fallback(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     assert template["mysql"]["host"] == "db1.example.com"
     assert template["zabbix"]["config_file"] == "/etc/zabbix/zabbix_server.conf"
+
+
+def test_override_order_is_file_vars_env_set(tmp_path: Path) -> None:
+    vars_file = tmp_path / "vars.yaml"
+    vars_file.write_text("zabbix: {b: vars, c: vars, d: vars}")
+    merged = cfg.merge_overrides(
+        {"zabbix": {"a": "file", "b": "file", "c": "file", "d": "file"}},
+        vars_file=vars_file,
+        set_kv=["zabbix.d=set"],
+        env={"AUDITX__zabbix__c": "env", "AUDITX__zabbix__d": "env"},
+    )
+    assert merged == {"zabbix": {"a": "file", "b": "vars", "c": "env", "d": "set"}}
+
+
+def test_set_fills_an_empty_section() -> None:
+    merged = cfg.merge_overrides({"zabbix": {"cache": None}}, vars_file=None, set_kv=["zabbix.cache.x=1"], env={})
+    assert merged == {"zabbix": {"cache": {"x": "1"}}}

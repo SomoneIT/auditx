@@ -187,7 +187,9 @@ def deep_set(d: dict, dotted: str, value: str) -> None:
     current = d
     parts = dotted.split('.')
     for key in parts[:-1]:
-        current = current.setdefault(key, {})
+        if not isinstance(current.get(key), dict):  # missing, or an empty YAML section
+            current[key] = {}
+        current = current[key]
     current[parts[-1]] = value
 
 def merge_overrides(
@@ -202,8 +204,8 @@ def merge_overrides(
     Applies overrides in order:
     1. Base configuration
     2. Variables file (--vars-file)
-    3. Key-value pairs (--set)
-    4. Environment variables (AUDITX__)
+    3. Environment variables (AUDITX__)
+    4. Key-value pairs (--set)
     
     Args:
         cfg: Base configuration dictionary
@@ -220,12 +222,13 @@ def merge_overrides(
     merged = dict(cfg)
     if vars_file and vars_file.exists():
         merged = deep_merge(merged, yaml.safe_load(vars_file.read_text()) or {})
+    merged = deep_merge(merged, env_to_overrides(env))
     for item in set_kv:
         if "=" not in item:
             raise SystemExit("--set expects key=value")
         key, value = item.split('=', 1)
         deep_set(merged, key, value)
-    return deep_merge(merged, env_to_overrides(env))
+    return merged
 
 def _resolve_token(token: str, ask: bool) -> str:
     """Resolve a secret token placeholder to its actual value.
