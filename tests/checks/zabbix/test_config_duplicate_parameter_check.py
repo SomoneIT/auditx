@@ -124,3 +124,14 @@ def test_warn_when_include_missing(tmp_path: Path) -> None:
     assert result.status is Status.WARN
     assert "Include" in result.summary
     assert "missing.conf" in "".join(result.details["missing_includes"])
+
+
+def test_duplicate_check_does_not_report_values(tmp_path: Path) -> None:
+    main = tmp_path / "zabbix_server.conf"
+    main.write_text("DBPassword=s3cr3t-one\nDBPassword=s3cr3t-two\n")
+
+    result = ZabbixConfigDuplicateParameterCheck().run(make_ctx({"zabbix": {"config_file": str(main)}}))
+
+    assert result.status is Status.FAIL
+    assert [entry["line"] for entry in result.details["duplicates"]["DBPassword"]] == [1, 2]
+    assert "s3cr3t" not in str(result)

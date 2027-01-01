@@ -14,14 +14,13 @@ from auditx.core.models import CheckMeta, CheckResult, RunContext, Severity, Sta
 class ParameterOccurrence:
     """Represent a single configuration parameter definition.
 
-    Attributes store the raw key/value pair alongside the file location so we can
-    surface actionable remediation guidance to the user whenever a parameter is
-    defined multiple times.
+    Attributes store the key alongside the file location so we can surface
+    actionable remediation guidance to the user whenever a parameter is defined
+    multiple times. Values are left out on purpose: they may hold credentials.
     """
 
     key: str
     normalized_key: str
-    value: str
     path: Path
     line: int
 
@@ -30,7 +29,6 @@ class ParameterOccurrence:
 
         return {
             "key": self.key,
-            "value": self.value,
             "file": str(self.path),
             "line": self.line,
         }
@@ -207,7 +205,6 @@ def _scan_configuration(root: Path) -> ScanResult:
             occurrence = ParameterOccurrence(
                 key=key,
                 normalized_key=normalized_key,
-                value=value,
                 path=real_path,
                 line=index,
             )
