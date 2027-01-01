@@ -7,6 +7,7 @@ import pytest
 
 from auditx.checks.zabbix.host_proxy_coverage_check import ZabbixHostProxyCoverageCheck
 from auditx.core.models import RunContext, Status
+from auditx.providers.zabbix_base import _normalise_host_record
 
 
 @dataclass
@@ -94,8 +95,21 @@ def test_warn_when_unknown_monitoring() -> None:
         host("mystery", monitored_by=""),
         host("proxy", proxy_ids=["2001"], monitored_by="1"),
     ]
-    ctx = make_ctx(hosts)
+    ctx = make_ctx(hosts, {"zabbix": {"server_monitored_ratio_threshold": 0.5}})
     result = ZabbixHostProxyCoverageCheck().run(ctx)
     assert result.status is Status.WARN
     assert "unknown monitoring topology" in result.summary
     assert result.details["unknown_hosts"] == ["mystery"]
+
+
+def test_unknown_host_does_not_hide_exceeded_ratio() -> None:
+    hosts = [host(f"server-{index}", monitored_by="0") for index in range(9)] + [host("mystery")]
+    result = ZabbixHostProxyCoverageCheck().run(make_ctx(hosts))
+    assert result.status is Status.FAIL
+    assert result.details["server_monitored_ratio"] == pytest.approx(0.9)
+    assert result.details["unknown_hosts"] == ["mystery"]
+
+
+@pytest.mark.parametrize(("proxy_hostid", "expected"), [("0", "0"), ("5", "1")])
+def test_zabbix_6_0_hosts_have_a_known_monitor(proxy_hostid: str, expected: str) -> None:
+    assert _normalise_host_record({"hostid": "1", "proxy_hostid": proxy_hostid})["monitored_by"] == expected

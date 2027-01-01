@@ -69,29 +69,7 @@ class ZabbixHostProxyCoverageCheck(BaseCheck):
 
         classification = _classify_hosts(monitored_hosts)
         unknown = classification[MonitorRole.UNKNOWN]
-        if unknown:
-            details = {
-                "unknown_hosts": unknown,
-                "server": classification[MonitorRole.SERVER],
-                "proxy": classification[MonitorRole.PROXY],
-                "proxy_group": classification[MonitorRole.PROXY_GROUP],
-                "total_monitored_hosts": len(monitored_hosts),
-            }
-            summary = (
-                f"{len(unknown)} monitored host(s) have unknown monitoring topology."
-                " Configure proxy assignments or upgrade discovery."
-            )
-            return CheckResult(
-                self.meta,
-                Status.WARN,
-                summary=summary,
-                details=details,
-                explanation="Unknown topology suggests proxies or server assignments are drifting.",
-                remediation="Refresh autoregistration or set explicit proxy assignments for the listed hosts.",
-            )
-
-        known_total = classification["known_total"]
-        if known_total == 0:
+        if classification["known_total"] == 0:
             return CheckResult(
                 self.meta,
                 Status.SKIP,
@@ -102,20 +80,22 @@ class ZabbixHostProxyCoverageCheck(BaseCheck):
             )
 
         server_hosts = classification[MonitorRole.SERVER]
-        ratio = len(server_hosts) / known_total
+        total = len(monitored_hosts)
+        ratio = len(server_hosts) / total
         threshold = _resolve_threshold_ratio(ctx.config)
         details = {
             "server_hosts": server_hosts,
             "proxy_hosts": classification[MonitorRole.PROXY],
             "proxy_group_hosts": classification[MonitorRole.PROXY_GROUP],
-            "total_monitored_hosts": known_total,
+            "unknown_hosts": unknown,
+            "total_monitored_hosts": total,
             "server_monitored_ratio": ratio,
             "allowed_ratio": threshold,
         }
 
         if ratio > threshold:
             summary = (
-                f"{len(server_hosts)} of {known_total} monitored host(s) are handled directly by the "
+                f"{len(server_hosts)} of {total} monitored host(s) are handled directly by the "
                 f"server ({_format_ratio(ratio)}), exceeding the allowed {_format_ratio(threshold)}."
             )
             if server_hosts:
@@ -129,8 +109,22 @@ class ZabbixHostProxyCoverageCheck(BaseCheck):
                 remediation="Deploy additional proxies or migrate the listed hosts onto existing proxies.",
             )
 
+        if unknown:
+            summary = (
+                f"{len(unknown)} monitored host(s) have unknown monitoring topology."
+                " Configure proxy assignments or upgrade discovery."
+            )
+            return CheckResult(
+                self.meta,
+                Status.WARN,
+                summary=summary,
+                details=details,
+                explanation="Unknown topology suggests proxies or server assignments are drifting.",
+                remediation="Refresh autoregistration or set explicit proxy assignments for the listed hosts.",
+            )
+
         summary = (
-            f"{len(server_hosts)} of {known_total} monitored host(s) are handled directly by the server "
+            f"{len(server_hosts)} of {total} monitored host(s) are handled directly by the server "
             f"({_format_ratio(ratio)}), within the allowed {_format_ratio(threshold)}."
         )
         return CheckResult(self.meta, Status.PASS, summary=summary, details=details)
