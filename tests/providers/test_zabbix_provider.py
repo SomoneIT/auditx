@@ -633,6 +633,8 @@ def test_zabbix_provider_uses_token(monkeypatch):
             "vendor_name",
             "vendor_version",
         ],
+        "selectHosts": "count",
+        "selectTemplates": "count",
         "selectGroups": ["groupid", "name"],
     }
     assert created_clients[0].user_calls[0] == {"countOutput": True}

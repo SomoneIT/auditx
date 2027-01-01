@@ -148,3 +148,19 @@ def test_unused_templates_missing_template_ids():
     res = UnusedTemplatesCheck().run(ctx)
     assert res.status == Status.WARN
     assert "1 unused template(s) found" in res.summary
+
+
+def test_unused_templates_ignores_disabled_host_and_nested_links():
+    """Templates linked to disabled hosts or other templates are in use."""
+    facts = MockFacts({
+        "zabbix.templates": [
+            {"id": "1", "name": "On disabled host", "host_count": 1, "child_template_count": 0},
+            {"id": "2", "name": "Nested", "host_count": 0, "child_template_count": 1},
+            {"id": "3", "name": "Unused", "host_count": 0, "child_template_count": 0},
+        ],
+        "zabbix.hosts": [],
+    })
+    ctx = RunContext(tech_filter={"zabbix"}, config={}, env={}, facts=facts)
+    res = UnusedTemplatesCheck().run(ctx)
+    assert res.status == Status.WARN
+    assert [entry["name"] for entry in res.details["unused_template_list"]] == ["Unused"]

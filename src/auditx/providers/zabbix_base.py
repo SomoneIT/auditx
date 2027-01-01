@@ -261,6 +261,8 @@ def _zabbix_base(
                     "vendor_name",
                     "vendor_version",
                 ],
+                selectHosts="count",  # includes disabled hosts, unlike zabbix.hosts
+                selectTemplates="count",
                 **{groups_option: ["groupid", "name"]},
             )
 
@@ -293,6 +295,8 @@ def _zabbix_base(
                         "version": version,
                         "vendor_name": vendor_name,
                         "vendor_version": vendor_version,
+                        "host_count": _coerce_int(template.get("hosts")) or 0,
+                        "child_template_count": _coerce_int(template.get("templates")) or 0,
                         "groups": groups,
                     }
                 )
