@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from auditx.core.models import CheckMeta, CheckResult, Severity, Status
-from auditx.core.reporting import to_html
+from auditx.core.reporting import to_html, to_markdown
 
 
 def _make_result(status: Status, severity: Severity, summary: str) -> CheckResult:
@@ -46,3 +46,9 @@ def test_to_html_with_metadata_renders_section() -> None:
     assert "Command" in html
     assert "1.23 s" in html
     assert "<details>" in html
+
+
+def test_to_markdown_shows_plain_status_and_severity() -> None:
+    markdown = to_markdown([_make_result(Status.WARN, Severity.MEDIUM, "Something happened")])
+    assert "## test.check — WARN\n" in markdown
+    assert "**Severity:** MEDIUM\n" in markdown

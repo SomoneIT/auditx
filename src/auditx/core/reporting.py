@@ -47,9 +47,9 @@ def to_markdown(results: Iterable[CheckResult]) -> str:
     lines = ["# Audit Report"]
     for r in results:
         lines += [
-            f"\n## {r.meta.id} — {r.status}",
+            f"\n## {r.meta.id} — {r.status.value}",
             f"**Name:** {r.meta.name}",
-            f"**Tech:** {r.meta.tech} | **Severity:** {r.meta.severity}",
+            f"**Tech:** {r.meta.tech} | **Severity:** {r.meta.severity.value}",
             f"**Summary:** {r.summary}",
             f"**Explanation:** {r.explanation or '-'}",
             f"**Duration:** {r.duration_ms} ms",

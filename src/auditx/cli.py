@@ -192,13 +192,15 @@ def run(
     started_at = datetime.now().astimezone()
     start_time = time.perf_counter()
 
+    # Keep stdout clean for machine-readable reports: progress and timing go to stderr.
+    use_stderr = format != "table"
     progress_console: Console | None = None
     status_spinner: RichStatus | None = None
     progress_log: list[str] = []
     checks_progress: Progress | None = None
     checks_task_id: int | None = None
     if progress:
-        progress_console = Console(force_terminal=color, no_color=not color)
+        progress_console = Console(stderr=use_stderr, force_terminal=color, no_color=not color)
         status_spinner = progress_console.status("Preparing run…", spinner="dots")
         status_spinner.start()
 
@@ -458,7 +460,7 @@ def run(
         stop_status_spinner()
 
     if show_duration:
-        console.print(f"Elapsed time: {elapsed:.2f}s", style="dim")
+        Console(stderr=use_stderr).print(f"Elapsed time: {elapsed:.2f}s", style="dim")
 
 
 @app.command()
