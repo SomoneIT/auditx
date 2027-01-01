@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typer.testing import CliRunner
 
-from auditx.cli import app, cfg
+from auditx.cli import _redacted_command, app, cfg
 from auditx.core.base import BaseCheck
 from auditx.core.models import CheckMeta, CheckResult, RunContext, Severity, Status
 
@@ -264,3 +264,13 @@ def test_run_config_option_passes_explicit_files(monkeypatch, tmp_path):
 
     assert result.exit_code == 0
     assert captured["kwargs"].get("explicit_files") == [custom_config]
+
+
+def test_redacted_command_masks_set_values():
+    argv = ["auditx", "run", "--set", "zabbix.password=s3cr3t", "--set=mysql.password=s3cr3t", "--tech", "zabbix"]
+
+    command = _redacted_command(argv, ["zabbix.password=s3cr3t", "mysql.password=s3cr3t"])
+
+    assert "s3cr3t" not in command
+    assert "zabbix.password=***" in command
+    assert command.endswith("--tech zabbix")

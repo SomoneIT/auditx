@@ -71,7 +71,7 @@ Configuration files are loaded in the following order (later entries override ea
 3. Direct file references provided via `AUDITX_CONFIG_DIR` (either a directory containing YAML files or a YAML file path)
 4. Explicit `--config path.yaml` options provided on the CLI (can be repeated; merged last)
 
-Copy `config/auditx.yaml.default` or rely on the built-in template and place your customized YAML under one of the directories above (for global usage, prefer `~/.auditx`). You can override any value with env `AUDITX__...`, `--vars-file path.yml`, or `--set key=value`. Secrets support `${env:VAR}` and `${file:/path}`.
+Copy `config/auditx.yaml.default` or rely on the built-in template and place your customized YAML under one of the directories above (for global usage, prefer `~/.auditx`). You can override any value with `--vars-file path.yml`, env `AUDITX__...`, or `--set key=value` (later ones win). Secrets support `${env:VAR}` and `${file:/path}`.
 
 ```yaml
 mysql:

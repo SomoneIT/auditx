@@ -1,8 +1,13 @@
 from __future__ import annotations
+import re
 from typing import Any, Mapping
 
 from auditx.core.base import BaseCheck
 from auditx.core.models import CheckMeta, CheckResult, RunContext, Severity, Status
+
+# Lowercase DNS labels, optionally as a fully qualified name.
+_LABEL = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?"
+_VALID_HOSTNAME = re.compile(rf"{_LABEL}(\.{_LABEL})*")
 
 class HostnameCheck(BaseCheck):
     """Verify that the system hostname is set and conforms to basic RFC-952/1123 rules.
@@ -44,12 +49,12 @@ class HostnameCheck(BaseCheck):
                 explanation="An empty hostname breaks SSH, TLS, and inventory tooling that depend on consistent node identifiers.",
                 remediation="Set a descriptive hostname with 'hostnamectl set-hostname <name>'.",
             )
-        if len(hostname) > 63 or any(char for char in hostname if char.isupper()):
+        if len(hostname) > 63 or not _VALID_HOSTNAME.fullmatch(hostname):
             return CheckResult(
                 self.meta,
                 Status.WARN,
                 summary=f"Hostname '{hostname}' looks suspicious",
-                explanation="Hostnames longer than 63 characters or containing uppercase letters violate DNS label rules and increase the risk of connection issues.",
+                explanation="Hostnames should have at most 63 characters and use only lowercase letters, digits and inner hyphens, with dots between labels. Others increase the risk of connection issues.",
                 remediation="Rename the host using a DNS-compliant, lowercase label shorter than 64 characters.",
             )
         return CheckResult(self.meta, Status.PASS, summary=f"Hostname is '{hostname}' (valid)")

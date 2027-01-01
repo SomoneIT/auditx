@@ -317,6 +317,13 @@ def _zabbix_base(
         except Exception as err:
             facts["zabbix.warning.user_details"] = str(err)
 
+        try:
+            # Only super admins see all users, and only they get any editable roles.
+            editable_roles = client.role.get(countOutput=True, editable=True)  # type: ignore[attr-defined]
+            facts["zabbix.users.complete"] = int(editable_roles) > 0
+        except Exception:
+            facts["zabbix.users.complete"] = False
+
         default_password_valid: Optional[bool] = None
         default_password_error: Optional[str] = None
         try:

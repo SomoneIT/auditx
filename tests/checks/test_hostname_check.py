@@ -20,8 +20,9 @@ def make_ctx(values: Dict[str, Any]) -> RunContext:
     return RunContext(tech_filter={"linux"}, config={}, env={}, facts=DummyFacts(values))
 
 
-def test_hostname_pass_when_valid():
-    ctx = make_ctx({"linux.uname": {"node": "valid-host"}})
+@pytest.mark.parametrize("node", ["valid-host", "valid-host.example.com"])
+def test_hostname_pass_when_valid(node: str):
+    ctx = make_ctx({"linux.uname": {"node": node}})
     res = HostnameCheck().run(ctx)
     assert res.status is Status.PASS
     assert "valid-host" in res.summary
@@ -29,7 +30,10 @@ def test_hostname_pass_when_valid():
     assert res.remediation == HostnameCheck.meta.remediation
 
 
-@pytest.mark.parametrize("node,expected", [("", Status.FAIL), ("HOST", Status.WARN)])
+@pytest.mark.parametrize(
+    "node,expected",
+    [("", Status.FAIL)] + [(node, Status.WARN) for node in ("HOST", "my_host!", "-host", "host-", "a..b", "a" * 64)],
+)
 def test_hostname_handles_suspicious(node: str, expected: Status):
     ctx = make_ctx({"linux.uname": {"node": node}})
     res = HostnameCheck().run(ctx)

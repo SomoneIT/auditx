@@ -86,8 +86,9 @@ class ZabbixPollerUtilizationCheck(BaseCheck):
                 remediation="Upgrade the provider export so poller metrics return a mapping keyed by process type.",
             )
 
-        min_busy = float(ctx.config.get("zabbix.pollers.min_busy_percent", 40.0))
-        max_busy = float(ctx.config.get("zabbix.pollers.max_busy_percent", 60.0))
+        section = (ctx.config.get("zabbix") or {}).get("pollers") or {}
+        min_busy = float(section.get("min_busy_percent", 40.0))
+        max_busy = float(section.get("max_busy_percent", 60.0))
 
         if min_busy >= max_busy:
             return CheckResult(

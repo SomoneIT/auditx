@@ -72,6 +72,17 @@ def _summarize_fact_value(value: Any) -> Any:
     return value
 
 
+def _redacted_command(argv: Sequence[str], set_kv: Sequence[str]) -> str:
+    """Return the command line for reports with every --set value masked."""
+    masked = {item: f"{item.split('=', 1)[0]}=***" for item in set_kv}
+    args = []
+    for arg in argv:
+        prefix = "--set=" if arg.startswith("--set=") else ""
+        value = arg[len(prefix):]
+        args.append(prefix + masked.get(value, value))
+    return " ".join(shlex.quote(arg) for arg in args)
+
+
 def _extract_label(item: Mapping[str, Any]) -> str:
     """Extract a human-readable label from a mapping.
     
@@ -181,13 +192,15 @@ def run(
     started_at = datetime.now().astimezone()
     start_time = time.perf_counter()
 
+    # Keep stdout clean for machine-readable reports: progress and timing go to stderr.
+    use_stderr = format != "table"
     progress_console: Console | None = None
     status_spinner: RichStatus | None = None
     progress_log: list[str] = []
     checks_progress: Progress | None = None
     checks_task_id: int | None = None
     if progress:
-        progress_console = Console(force_terminal=color, no_color=not color)
+        progress_console = Console(stderr=use_stderr, force_terminal=color, no_color=not color)
         status_spinner = progress_console.status("Preparing run…", spinner="dots")
         status_spinner.start()
 
@@ -364,7 +377,7 @@ def run(
     elif format == "md":
         data = to_markdown(results)
     elif format == "html":
-        command_line = " ".join(shlex.quote(arg) for arg in sys.argv)
+        command_line = _redacted_command(sys.argv, set_kv)
         metadata_entries: list[tuple[str, str]] = [
             ("Command", command_line),
             ("Started", started_at.isoformat(timespec="seconds")),
@@ -447,7 +460,7 @@ def run(
         stop_status_spinner()
 
     if show_duration:
-        console.print(f"Elapsed time: {elapsed:.2f}s", style="dim")
+        Console(stderr=use_stderr).print(f"Elapsed time: {elapsed:.2f}s", style="dim")
 
 
 @app.command()

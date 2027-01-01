@@ -59,7 +59,7 @@ class DefaultAdminAccountCheck(BaseCheck):
                 summary="No user data available",
                 details={"user_count": 0},
                 explanation="Without a user inventory the presence of the default Admin account cannot be verified.",
-                remediation="Collect zabbix.users facts by granting audit credentials the 'User Admin' role and rerun the check.",
+                remediation="Collect zabbix.users facts with a Super admin user or token and rerun the check.",
             )
 
         # Check for default Admin account
@@ -101,6 +101,15 @@ class DefaultAdminAccountCheck(BaseCheck):
                     "Change the default Admin account password or disable/rename the account. "
                     "Ensure all administrative accounts use strong, unique passwords."
                 ),
+            )
+        elif ctx.facts.get("zabbix.users.complete", tech="zabbix") is False:
+            return CheckResult(
+                meta=self.meta,
+                status=Status.SKIP,
+                summary=f"Default Admin account not visible, but the audit user can only see {len(users)} user(s)",
+                details={"total_users": len(users)},
+                explanation="Zabbix only shows all users to super admins, so the Admin account may exist unseen.",
+                remediation="Run the audit with a Super admin user or token to verify the default Admin account.",
             )
         else:
             # No default Admin account found - good security practice

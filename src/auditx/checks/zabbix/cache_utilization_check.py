@@ -89,8 +89,9 @@ class ZabbixCacheUtilizationCheck(BaseCheck):
             )
 
         # Get configuration thresholds
-        min_util = float(ctx.config.get("zabbix.cache.min_utilization_percent", 40.0))
-        max_util = float(ctx.config.get("zabbix.cache.max_utilization_percent", 60.0))
+        section = (ctx.config.get("zabbix") or {}).get("cache") or {}
+        min_util = float(section.get("min_utilization_percent", 40.0))
+        max_util = float(section.get("max_utilization_percent", 60.0))
 
         if min_util >= max_util:
             return CheckResult(

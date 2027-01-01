@@ -8,10 +8,38 @@ from .models import CheckResult, RunContext, Status, CheckMeta, Severity
 _DEFAULT_WORKERS = 0
 
 
+def _skip_if_facts_missing(meta: CheckMeta | None, ctx: RunContext) -> CheckResult | None:
+    """Return a SKIP result when facts the check depends on were not collected."""
+    if meta is None:
+        return None
+    missing = [key for key in meta.required_facts if ctx.facts.get(key, tech=meta.tech) is None]
+    if not missing:
+        return None
+    collected = ctx.facts.data.get(meta.tech) or {}
+    problems = {
+        key: value
+        for key, value in collected.items()
+        if key.startswith((f"{meta.tech}.error", f"{meta.tech}.provider_error", f"{meta.tech}.warning"))
+    }
+    summary = f"Required facts not collected: {', '.join(missing)}"
+    reason = collected.get(f"{meta.tech}.error") or collected.get(f"{meta.tech}.provider_error")
+    if reason:
+        summary += f" ({reason})"
+    return CheckResult(
+        meta=meta,
+        status=Status.SKIP,
+        summary=summary,
+        details={"missing_facts": missing, "provider_messages": problems},
+        explanation="Without these facts the check cannot tell a real problem from missing data.",
+        remediation=f"Check the {meta.tech} connection settings and the permissions of the audit account.",
+    )
+
+
 def _run_one(check_cls: type, ctx: RunContext) -> CheckResult:
     """Execute a single check and return its result.
     
-    Instantiates the check class, runs it, and measures execution time.
+    Skips the check if its required facts are missing. Otherwise instantiates
+    the check class, runs it, and measures execution time.
     Catches and converts exceptions to ERROR results.
     
     Args:
@@ -24,6 +52,9 @@ def _run_one(check_cls: type, ctx: RunContext) -> CheckResult:
     check = check_cls()
     start_time = time.perf_counter()
     try:
+        skipped = _skip_if_facts_missing(getattr(check, "meta", None), ctx)
+        if skipped is not None:
+            return skipped
         result = check.run(ctx)
         result.duration_ms = int((time.perf_counter() - start_time) * 1000)
         return result

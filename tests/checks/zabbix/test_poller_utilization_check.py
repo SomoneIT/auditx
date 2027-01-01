@@ -82,8 +82,12 @@ def test_poller_utilization_custom_thresholds():
         "poller": {"busy_percent": 5.0},
     }
     config = {
-        "zabbix.pollers.min_busy_percent": 10.0,
-        "zabbix.pollers.max_busy_percent": 60.0,
+        "zabbix": {
+            "pollers": {
+                "min_busy_percent": 10.0,
+                "max_busy_percent": 60.0,
+            }
+        }
     }
     ctx = make_ctx(poller_data=poller_data, config=config)
     result = ZabbixPollerUtilizationCheck().run(ctx)
@@ -98,8 +102,12 @@ def test_poller_utilization_invalid_thresholds():
         "poller": {"busy_percent": 40.0},
     }
     config = {
-        "zabbix.pollers.min_busy_percent": 80.0,
-        "zabbix.pollers.max_busy_percent": 60.0,
+        "zabbix": {
+            "pollers": {
+                "min_busy_percent": 80.0,
+                "max_busy_percent": 60.0,
+            }
+        }
     }
     ctx = make_ctx(poller_data=poller_data, config=config)
     result = ZabbixPollerUtilizationCheck().run(ctx)
