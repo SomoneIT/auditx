@@ -145,3 +145,10 @@ def test_ignores_non_dict_user_entries() -> None:
     assert "Default Admin account found" in result.summary
     assert result.details["admin_accounts_found"] == 1
     assert result.details["total_users"] == 5  # All entries counted, even invalid ones
+
+
+@pytest.mark.parametrize(("complete", "expected"), [(True, Status.PASS), (False, Status.SKIP)])
+def test_missing_admin_only_passes_when_all_users_are_visible(complete: bool, expected: Status) -> None:
+    ctx = make_ctx([build_user(username="auditor")])
+    ctx.facts.values["zabbix.users.complete"] = complete
+    assert DefaultAdminAccountCheck().run(ctx).status is expected
